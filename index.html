@@ -928,15 +928,44 @@ function logout(){stopSpeak();DB.session="";saveDB();S.view="auth";S.authMode="l
 
 /* ---------- child profiles ---------- */
 function prepChildForm(c){
-  S.editId=c?c.id:"";S.selClass=c?c.classLevel:"play";S.selAvatar=c?(c.avatar||AVATARS[0]):AVATARS[0];
+  S.editId=c?c.id:"";S.selClass=c?c.classLevel:"play";S.selAvatar=c?(c.avatar||AVATARS[0]):AVATARS[0];S.err="";
   S.form=c?JSON.parse(JSON.stringify(c)):{name:"",religion:"",schoolType:"",medium:"bn",division:"",district:"",school:""};
+}
+/* District list is NEVER empty: with no division chosen it shows all 64
+   districts grouped by division, so picking a district first works and
+   auto-fills its division. With a division chosen it shows only that
+   division's districts. Updates happen in place (no full re-render), so
+   typed name/school text and scroll position are never lost. */
+function districtOptionsHTML(division,selected){
+  var html='<option value="">বেছে নাও</option>';
+  DIVISIONS.forEach(function(d){
+    if(division&&d.name!==division)return;
+    var opts=d.districts.map(function(x){return '<option value="'+esc(x)+'"'+(selected===x?" selected":"")+">"+esc(x)+"</option>"}).join("");
+    html+=division?opts:'<optgroup label="'+esc(d.name)+' বিভাগ">'+opts+"</optgroup>";
+  });
+  return html;
+}
+function onDivisionChange(){
+  var div=$("cdivision"),dis=$("cdistrict");if(!div||!dis)return;
+  dis.innerHTML=districtOptionsHTML(div.value,dis.value);
+  keepForm();
+}
+function onDistrictChange(){
+  var div=$("cdivision"),dis=$("cdistrict");if(!div||!dis)return;
+  if(dis.value){
+    var owner=DIVISIONS.find(function(d){return d.districts.indexOf(dis.value)>=0});
+    if(owner&&div.value!==owner.name){
+      div.value=owner.name;
+      dis.innerHTML=districtOptionsHTML(owner.name,dis.value);
+    }
+  }
+  keepForm();
 }
 function viewChildForm(){
   var f=S.form||{name:"",religion:"",schoolType:"",medium:"bn",division:"",district:"",school:""};
-  var districts=[];var div=DIVISIONS.find(function(d){return d.name===f.division});if(div)districts=div.districts;
   var html='<main class="wrap"><section class="card"><h2>'+(S.editId?"বাচ্চার তথ্য বদলাও":"বাচ্চার প্রোফাইল বানাও")+'</h2>'
   +(S.err?'<div class="err">'+esc(S.err)+"</div>":"")
-  +'<label for="cname">বাচ্চার নাম *</label><input id="cname" value="'+esc(f.name)+'" placeholder="যেমন: ফাহিম">'
+  +'<label for="cname">বাচ্চার নাম *</label><input id="cname" type="text" autocomplete="off" value="'+esc(f.name)+'" placeholder="যেমন: ফাহিম">'
   +'<label>অবতার বেছে নাও</label><div class="row" style="gap:8px">'+AVATARS.map(function(a){return '<button type="button" class="big'+(S.selAvatar===a?" sel":"")+'" style="padding:10px 4px;font-size:30px;min-width:56px" onclick="keepForm();S.selAvatar=\''+a+'\';render()">'+a+"</button>"}).join("")+"</div>"
   +'<label>ক্লাস *</label><div class="grid">'+CLASSES.map(function(c){return '<button type="button" class="big'+(S.selClass===c.id?" sel":"")+'" onclick="keepForm();S.selClass=\''+c.id+'\';render()"><span class="em">'+c.emoji+"</span>"+c.label+"</button>"}).join("")
   +'<button type="button" class="big locked" onclick="alertComingSoon()"><span class="em">🔒</span>ক্লাস ৪<small>Coming Soon</small></button>'
@@ -947,32 +976,50 @@ function viewChildForm(){
   +'<label for="cschooltype">স্কুলের ধরন</label><select id="cschooltype"><option value="">বেছে নাও (ঐচ্ছিক)</option>'
   +DATA.SCHOOL_TYPES.map(function(t){return '<option value="'+t.id+'"'+(f.schoolType===t.id?" selected":"")+">"+t.emoji+" "+t.label+"</option>"}).join("")+"</select>"
   +'<label for="cmedium">মাধ্যম / Medium</label><select id="cmedium"><option value="bn"'+(f.medium!=="en"?" selected":"")+'>বাংলা মাধ্যম</option><option value="en"'+(f.medium==="en"?" selected":"")+'>English Medium / Version</option></select>'
-  +'<div class="row"><div><label for="cdivision">বিভাগ (ঐচ্ছিক)</label><select id="cdivision" onchange="keepForm();render()"><option value="">বেছে নাও</option>'
-  +DIVISIONS.map(function(d){return '<option'+(f.division===d.name?" selected":"")+">"+d.name+"</option>"}).join("")+'</select></div>'
-  +'<div><label for="cdistrict">জেলা (ঐচ্ছিক)</label><select id="cdistrict"><option value="">বেছে নাও</option>'
-  +districts.map(function(d){return '<option'+(f.district===d?" selected":"")+">"+d+"</option>"}).join("")+"</select></div></div>"
-  +'<label for="cschool">স্কুলের নাম (ঐচ্ছিক)</label><input id="cschool" value="'+esc(f.school)+'" placeholder="স্কুলের নাম">'
-  +'<div class="mt"><button class="btn" onclick="saveChild()">সেভ করো ✓</button></div>';
+  +'<div class="row"><div><label for="cdivision">বিভাগ (ঐচ্ছিক)</label><select id="cdivision" onchange="onDivisionChange()"><option value="">বেছে নাও</option>'
+  +DIVISIONS.map(function(d){return '<option value="'+esc(d.name)+'"'+(f.division===d.name?" selected":"")+">"+esc(d.name)+"</option>"}).join("")+'</select></div>'
+  +'<div><label for="cdistrict">জেলা (ঐচ্ছিক)</label><select id="cdistrict" onchange="onDistrictChange()">'
+  +districtOptionsHTML(f.division,f.district)+"</select></div></div>"
+  +'<p class="muted">বিভাগ বাছলে সেই বিভাগের জেলাগুলো আসবে। জেলা আগে বাছলেও বিভাগ নিজে নিজে বসে যাবে।</p>'
+  +'<label for="cschool">স্কুলের নাম (ঐচ্ছিক)</label><input id="cschool" type="text" autocomplete="off" enterkeyhint="done" value="'+esc(f.school)+'" placeholder="স্কুলের নাম" onkeydown="if(event.key===\'Enter\')saveChild()">'
+  +(S.err?'<div class="err" id="saveErr">'+esc(S.err)+"</div>":"")
+  +'<div class="mt"><button type="button" class="btn" onclick="saveChild()">সেভ করো ✓</button></div>';
   if(account()&&account().children.length)html+='<div class="mt"><button class="btn ghost" onclick="go(\'profiles\')">← ফিরে যাও</button></div>';
   return html+"</section></main>";
 }
 function keepForm(){
   if(!$("cname"))return;
-  S.form={name:$("cname").value,religion:$("creligion").value,schoolType:$("cschooltype").value,medium:$("cmedium")?$("cmedium").value:"bn",division:$("cdivision").value,district:$("cdistrict")?$("cdistrict").value:"",school:$("cschool").value};
+  var val=function(id,fallback){var el=$(id);return el?el.value:(fallback||"")};
+  S.form={name:val("cname"),religion:val("creligion"),schoolType:val("cschooltype"),medium:val("cmedium","bn"),division:val("cdivision"),district:val("cdistrict"),school:val("cschool")};
 }
 function alertComingSoon(){if(document.querySelector(".coming-soon-warn"))return;S.msg="";speak("ক্লাস চার আর ক্লাস পাঁচ শীঘ্রই আসছে!");var el=document.createElement("div");el.className="warn coming-soon-warn";el.textContent="🔒 Coming Soon: ক্লাস ৪ ও ক্লাস ৫ শীঘ্রই আসছে!";var card=document.querySelector(".card");if(card)card.prepend(el);setTimeout(function(){el.remove()},3500)}
 function saveChild(){
-  keepForm();var f=S.form;
-  if(!f.name.trim()){S.err="বাচ্চার নাম লেখো।";render();return}
+  keepForm();var f=S.form||{};
+  var fail=function(msg){
+    S.err=msg;render();
+    var e=$("saveErr");if(e&&e.scrollIntoView)e.scrollIntoView({block:"center"});
+    var n=$("cname");if(n&&!(f.name||"").trim())n.style.borderColor="#ef4444";
+  };
+  if(!(f.name||"").trim()){fail("⚠️ বাচ্চার নাম লেখা হয়নি — উপরে প্রথম ঘরে নাম লিখে আবার সেভ করো।");return}
   var a=account();
-  if(S.editId){
-    var c=a.children.find(function(x){return x.id===S.editId});
-    Object.assign(c,{name:f.name.trim(),classLevel:S.selClass,avatar:S.selAvatar,religion:f.religion,schoolType:f.schoolType,medium:f.medium||"bn",division:f.division,district:f.district,school:f.school.trim()});
-  }else{
-    var nc={id:uid(),name:f.name.trim(),classLevel:S.selClass,avatar:S.selAvatar,religion:f.religion,schoolType:f.schoolType,medium:f.medium||"bn",division:f.division,district:f.district,school:f.school.trim(),stars:0,progress:{},log:[],homework:[],practice:[],photos:[]};
-    a.children.push(nc);a.activeChildId=nc.id;
+  if(!a){fail("⚠️ লগইন পাওয়া যাচ্ছে না। পেজটা আবার খুলে লগইন করে চেষ্টা করো।");return}
+  /* division/district pair can never disagree: district wins */
+  if(f.district){
+    var owner=DIVISIONS.find(function(d){return d.districts.indexOf(f.district)>=0});
+    if(owner)f.division=owner.name;
   }
-  saveDB();S.err="";S.view="home";render();
+  try{
+    if(S.editId){
+      var c=a.children.find(function(x){return x.id===S.editId});
+      if(!c){fail("⚠️ এই প্রোফাইলটা পাওয়া যাচ্ছে না। ফিরে গিয়ে আবার চেষ্টা করো।");return}
+      Object.assign(c,{name:f.name.trim(),classLevel:S.selClass,avatar:S.selAvatar,religion:f.religion,schoolType:f.schoolType,medium:f.medium||"bn",division:f.division,district:f.district,school:(f.school||"").trim()});
+      a.activeChildId=c.id;
+    }else{
+      var nc={id:uid(),name:f.name.trim(),classLevel:S.selClass,avatar:S.selAvatar,religion:f.religion,schoolType:f.schoolType,medium:f.medium||"bn",division:f.division,district:f.district,school:(f.school||"").trim(),stars:0,progress:{},log:[],homework:[],practice:[],photos:[]};
+      a.children.push(nc);a.activeChildId=nc.id;
+    }
+  }catch(err){fail("⚠️ সেভ করা যায়নি। আবার সেভ বাটনে চাপ দাও।");return}
+  saveDB();S.err="";S.msg="✅ "+f.name.trim()+"-এর প্রোফাইল সেভ হয়েছে।";S.view="home";render();window.scrollTo(0,0);
   var cc=child();if(cc)speak(greetingFor(cc)+", "+cc.name+"! স্বাগতম। চলো পড়া শুরু করি।");
 }
 function viewProfiles(){
@@ -1005,7 +1052,7 @@ function viewHome(){
   var greet=hour<12?"সুপ্রভাত":hour<17?"শুভ দুপুর":"শুভ সন্ধ্যা";
   var tip=FUN.MASCOT.tips[new Date().getDate()%FUN.MASCOT.tips.length];
   var doneCount=Object.keys(c.progress||{}).filter(function(k){return c.progress[k].done}).length;
-  var html='<section class="card">'+teacherBubble(greet+", <b>"+esc(c.name)+"</b>! 👋 আমি তোমার শিক্ষিকা। আজ ক্লাসে কী পড়ানো হয়েছে? চলো, সেটাই একসঙ্গে শিখি।",greet+" "+c.name+"! আমি তোমার শিক্ষিকা। আজ ক্লাসে কী পড়ানো হয়েছে? চলো সেটাই একসঙ্গে শিখি।")
+  var html=(S.msg?'<div class="ok">'+esc(S.msg)+"</div>":"")+'<section class="card">'+teacherBubble(greet+", <b>"+esc(c.name)+"</b>! 👋 আমি তোমার শিক্ষিকা। আজ ক্লাসে কী পড়ানো হয়েছে? চলো, সেটাই একসঙ্গে শিখি।",greet+" "+c.name+"! আমি তোমার শিক্ষিকা। আজ ক্লাসে কী পড়ানো হয়েছে? চলো সেটাই একসঙ্গে শিখি।")
   +'<div class="mt"><button class="btn" style="font-size:23px;padding:18px" onclick="go(\'today\')">📖 আজকের পড়া শুরু করো</button></div>'
   +'<div class="mt"><button class="btn pink" onclick="testVoice()">🔊 শিক্ষিকার কণ্ঠ শুনুন</button></div>'+voiceNoteHTML()+'</section>'
   +voicePickerHTML(false)
